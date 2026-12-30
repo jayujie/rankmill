@@ -18,3 +18,9 @@ PRE_SURROGATE_ENGINE = "a59b86a6c485a55306ba4e01ad4ee00efe3ff134a26f28a7de116d70
 # progress engine remains resumable.
 PRE_DATA_HASH_ENGINE = "448812536077cfaf17200da67eccbab456c678e5041a5146b04f5f2a4f41ac34"
 PROGRESS_ENGINE = "2705781baba6d6ab032a1e3d8a6b6a0711c0a25d8a0ae1b28e8294d3b968bc06"
+
+# Snapshot state/age changes do not alter overnight scoring or trial data.
+# Only accept the exact directly preceding engine ID; do not bridge other
+# revisions whose scoring compatibility has not been checked.
+PRE_STATUS_ENGINE = "a7590ea58b19eaedd01eb0cd6d678bff12eb27615ab6e14877bc8e28c8f80f2d"
+STATUS_ENGINE = "77a6d421bfeed020ecd5e056d88a55b6fb5974753f3f0e29cfba3dcf763bbda5"
