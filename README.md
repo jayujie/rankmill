@@ -35,9 +35,14 @@ For a quick run, use `rankmill overnight scifact --trials 64 --out runs/quick`. 
 While an overnight run is active, use `rankmill progress --out runs/night`
 from another terminal. It reads `progress.json` without opening the trial
 database. The snapshot includes the completed trial count, best trial,
-training nDCG@10 and training recall@10. It appears after the first committed
-trial and is updated as the run advances. A missing snapshot produces a
-clear error. An older compatible run writes a snapshot when resumed.
+training nDCG@10 and training recall@10. The writer records UTC `updated_at`
+and `state` (`running`, `finished`, or `failed`), starting when it acquires
+the checkpoint and updating after each committed trial and final evaluation.
+The reader adds `age_seconds` and `live`: terminal states report `false`,
+but a running snapshot reports `null` because an abruptly stopped process
+may leave it behind. An old running snapshot is not a liveness proof.
+Legacy snapshots have unknown state and age until resumed. A missing
+snapshot produces a clear error.
 
 Open **runs/night/report.html** to inspect the winning code, score history and individual query regressions. The report includes query text. **history.json** records every candidate and score. **test.json** contains held-out measurements. **night.sqlite** checkpoints each completed trial. Repeating the command resumes with another time budget and the same cumulative trial cap. Use a fresh folder to change seed, engine or training data.
 
