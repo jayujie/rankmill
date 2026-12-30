@@ -285,12 +285,14 @@ def main():
                 redact_queries=args.redact_queries,
             )
         elif args.command == "progress":
+            from .progress import observe
+
             snapshot = args.out / "progress.json"
             try:
                 data = json.loads(snapshot.read_text(encoding="utf-8"))
             except FileNotFoundError:
                 raise ValueError(f"no overnight progress snapshot at {snapshot}") from None
-            print(json.dumps(data, indent=2))
+            print(json.dumps(observe(data), indent=2))
         elif args.command == "tune":
             from .split_check import check_split
             from .tune_lock import tune_lock
