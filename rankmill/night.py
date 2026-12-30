@@ -17,12 +17,15 @@ from ._night_compat import (
     PRE_PROGRESS_ENGINE,
     PRE_SURROGATE_ENGINE,
     PROGRESS_ENGINE,
+    PRE_STATUS_ENGINE,
+    STATUS_ENGINE,
     TUNE_FALLBACK_ENGINE,
 )
 from .data import check_input_unicode, fingerprint, judgments, read_rows
 from .experiment import compare_run, engine_id, evaluate, save
 from .formulas import CHOICES, compile_score, propose, remaining, source
 from .ranking import Index
+from .progress import publish
 
 
 class BoundedQueryFeatures:
@@ -107,6 +110,10 @@ def checkpoint(db, folder, seed, *, low_memory=False):
                 or saved == {**meta, "engine": PRE_SURROGATE_ENGINE}
                 or saved == {**meta, "engine": PRE_DATA_HASH_ENGINE}
             )
+        )
+        same_search = same_search or (
+            meta["engine"] == STATUS_ENGINE
+            and saved == {**meta, "engine": PRE_STATUS_ENGINE}
         )
         if saved != meta and not compatible and not same_search:
             raise ValueError(
@@ -219,36 +226,50 @@ def overnight(folder, out, hours, limit, seed, *, low_memory=False, redact_queri
     out.mkdir(exist_ok=True, parents=True)
     if (out / "run.json").exists():
         raise ValueError("use a separate output directory for overnight")
-    def publish_progress(completed, best):
-        save(out / "progress.json", {
-            "completed_trials": completed,
-            "best_trial": best["trial"],
-            "training_ndcg_at_10": best["ndcg"],
-            "training_recall_at_10": best["recall"],
-        })
+    snapshot = out / "progress.json"
+    completed, best = 0, None
+
+    def publish_progress(count, leader):
+        nonlocal completed, best
+        completed, best = count, leader
+        publish(snapshot, completed, best, "running")
 
     try:
         with closing(sqlite3.connect(out / "night.sqlite", timeout=0)) as db:
             run = checkpoint(db, folder, seed, low_memory=low_memory)
-            leader = evolve(
-                folder, db, run, hours, limit, low_memory=low_memory,
-                on_progress=publish_progress,
-            )
-            run["best"] = leader["recipe"]
-            run["source"] = source(genome(leader))
-            save(out / "history.json", run)
-            temp = out / "best.py.tmp"
-            temp.write_text(run["source"], encoding="utf-8")
-            temp.replace(out / "best.py")
-            print(
-                f"Selected trial {leader['trial']} of {len(run['trials'])}: {out / 'best.py'}"
-            )
-            compare_run(
-                folder,
-                out,
-                run,
-                compile_score(genome(leader)),
-                redact_queries=redact_queries,
-            )
+            # Only the writer holding the exclusive checkpoint lock may
+            # change the snapshot, including terminal observations.
+            rows = run["trials"]
+            try:
+                publish_progress(len(rows), max(rows, key=lambda row: row["ndcg"], default=None))
+                leader = evolve(
+                    folder, db, run, hours, limit, low_memory=low_memory,
+                    on_progress=publish_progress,
+                )
+                run["best"] = leader["recipe"]
+                run["source"] = source(genome(leader))
+                save(out / "history.json", run)
+                temp = out / "best.py.tmp"
+                temp.write_text(run["source"], encoding="utf-8")
+                temp.replace(out / "best.py")
+                print(
+                    f"Selected trial {leader['trial']} of {len(run['trials'])}: {out / 'best.py'}"
+                )
+                compare_run(
+                    folder,
+                    out,
+                    run,
+                    compile_score(genome(leader)),
+                    redact_queries=redact_queries,
+                )
+                publish(snapshot, completed, best, "finished")
+            except (Exception, KeyboardInterrupt):
+                # Preserve the original failure if writing the observation
+                # itself fails. A killed process may leave "running" behind.
+                try:
+                    publish(snapshot, completed, best, "failed")
+                except (OSError, ValueError):
+                    pass
+                raise
     except sqlite3.Error as error:
         raise ValueError(f"cannot access checkpoint in {out}: {error}") from error
